@@ -51,10 +51,10 @@ That trade is the whole point here. A test VM that stops for a passphrase cannot
 
 Both only show up once the encryption is gone, and both are handled by `omavm provision`.
 
-**No autologin.** The installer wires up SDDM autologin for *encrypted* installs, on the reasoning that you already proved who you are by typing the passphrase. Without encryption it configures none, so the machine boots to a login screen and you are back to typing. The fix is a normal SDDM drop-in:
+**No autologin.** The installer wires up autologin for *encrypted* installs, on the reasoning that you already proved who you are by typing the passphrase. Without encryption it configures none, so the machine boots to a login screen and you are back to typing. On an Omarchy with greetd the fix is one command, `omarchy-system-login your-user --autologin` as root. On an older one it is a normal SDDM drop-in, and the name matters: the update to greetd carries over only `autologin.conf`.
 
 ```ini
-# /etc/sddm.conf.d/99-autologin.conf
+# /etc/sddm.conf.d/autologin.conf
 [Autologin]
 User=your-user
 Session=hyprland-uwsm.desktop

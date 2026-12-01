@@ -61,8 +61,10 @@ DOTFILES_ORIGIN="${OMAVM_DOTFILES_ORIGIN:-$(git -C "$DOTFILES_REPO" remote get-u
 # address comes from DHCP, so pinning either would only produce warnings.
 SSH_OPTS=(-o ConnectTimeout=3 -o StrictHostKeyChecking=no
   -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR)
-# Session env for tools that need the guest's Wayland/Hyprland session
-GUEST_ENV="export XDG_RUNTIME_DIR=/run/user/$GUEST_UID WAYLAND_DISPLAY=wayland-1 HYPRLAND_INSTANCE_SIGNATURE=\$(ls /run/user/$GUEST_UID/hypr | head -1);"
+# Session env for tools that need the guest's Wayland/Hyprland session. The
+# D-Bus address is named too: root's login brings its own, and as the guest
+# user that bus refuses the connection (gsettings, busctl --user, the portal).
+GUEST_ENV="export XDG_RUNTIME_DIR=/run/user/$GUEST_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$GUEST_UID/bus WAYLAND_DISPLAY=wayland-1 HYPRLAND_INSTANCE_SIGNATURE=\$(ls /run/user/$GUEST_UID/hypr | head -1);"
 
 usage() {
   cat <<'USAGE'
@@ -468,7 +470,7 @@ cmd_user() {
   # cannot read: anything that looks at its cwd (find -exec ... +, say) fails.
   # So start in the user's home, as "omavm agent" does.
   vmssh "cd ~$GUEST_USER && $GUEST_ENV runuser -u $GUEST_USER \
-    -w XDG_RUNTIME_DIR,WAYLAND_DISPLAY,HYPRLAND_INSTANCE_SIGNATURE -- bash -lc $(printf '%q' "$*")"
+    -w XDG_RUNTIME_DIR,DBUS_SESSION_BUS_ADDRESS,WAYLAND_DISPLAY,HYPRLAND_INSTANCE_SIGNATURE -- bash -lc $(printf '%q' "$*")"
 }
 
 cmd_push() {
@@ -792,16 +794,26 @@ visudo -c > /dev/null
 PROVISION
   } | usermssh "sudo -S -p '' bash -s"
 
-  # Without disk encryption the installer sets up no SDDM autologin, so the
-  # machine still stops at a login prompt. That would defeat the point: this VM
-  # has to come up ready to use without anyone typing anything.
-  echo "Enabling SDDM autologin for $GUEST_USER"
-  vmssh "cat > /etc/sddm.conf.d/99-omavm-autologin.conf <<EOF
+  # Without disk encryption the installer sets up no autologin, so the machine
+  # still stops at a login prompt. That would defeat the point: this VM has to
+  # come up ready to use without anyone typing anything.
+  #
+  # Newer Omarchy logs in through greetd and has its own command for this.
+  # Older ones use SDDM, and the update that replaces it carries over only
+  # autologin.conf, so the drop-in has to have exactly that name.
+  echo "Enabling autologin for $GUEST_USER"
+  vmssh "
+    if command -v omarchy-system-login >/dev/null; then
+      omarchy-system-login $GUEST_USER --autologin
+    else
+      mkdir -p /etc/sddm.conf.d
+      cat > /etc/sddm.conf.d/autologin.conf <<EOF
 [Autologin]
 User=$GUEST_USER
 Session=hyprland-uwsm.desktop
 Relogin=true
-EOF"
+EOF
+    fi && rm -f /etc/sddm.conf.d/99-omavm-autologin.conf"
 
   # A test VM should never dim, lock or start a screensaver: that costs a
   # password prompt on a machine meant to need none, and a blanked screen also
